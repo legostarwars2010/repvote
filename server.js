@@ -4,37 +4,40 @@ const { Pool } = require("pg");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// --- Postgres pool ---
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  // Railway's managed Postgres supports SSL; this keeps local dev easy
-  ssl: process.env.DATABASE_URL?.includes("railway.app")
-    ? { rejectUnauthorized: false }
-    : false,
-});
-
-// quick helper to check db
-async function dbPing() {
-  const { rows } = await pool.query("SELECT NOW() as now");
-  return rows[0].now;
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  console.warn("DATABASE_URL is not set");
 }
 
-app.get("/health", (_req, res) => {
-  res.send("ok");
-});
+let ssl = false;
+try {
+  const u = new URL(connectionString);
+  const host = u.hostname || "";
+  const isLocal = host === "localhost" || host === "127.0.0.1";
+  const isInternal = host.endsWith(".internal");        // Railway internal network
+  const isProxy = host.includes("viaduct.proxy.rlwy");  // Railway public proxy
 
-// DB health endpoint
+  // SSL only for public proxy hosts
+  ssl = (!isLocal && !isInternal) ? { rejectUnauthorized: false } : false;
+} catch (e) {
+  // if parsing fails, default to SSL off (safer for internal)
+  ssl = false;
+}
+
+const pool = new Pool({ connectionString, ssl });
+
+app.get("/health", (_req, res) => res.send("ok"));
+
 app.get("/db/health", async (_req, res) => {
   try {
-    const now = await dbPing();
-    res.json({ ok: true, now });
+    const { rows } = await pool.query("SELECT NOW() AS now");
+    res.json({ ok: true, now: rows[0].now });
   } catch (err) {
-    console.error("DB health error:", err);
+    console.error("DB health error:", err.message);
     res.status(500).json({ ok: false, error: "db_unreachable" });
   }
 });
 
-// one-time init route to create a tiny table (safe to re-run)
 app.post("/init", async (_req, res) => {
   try {
     await pool.query(`
@@ -45,24 +48,11 @@ app.post("/init", async (_req, res) => {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
-    res.json({ ok: true, created: ["users"] });
+    res.json({ ok: true });
   } catch (err) {
-    console.error("Init error:", err);
+    console.error("Init error:", err.message);
     res.status(500).json({ ok: false });
   }
 });
 
-// graceful shutdown
-function shutdown(signal) {
-  console.log(`\n${signal} received. Closing server...`);
-  server.close(async () => {
-    await pool.end().catch(() => {});
-    process.exit(0);
-  });
-}
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
-
-const server = app.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`);
-});
+app.listen(PORT, () => console.log(`Server listening on ${PORT}`));

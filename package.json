@@ -1,13 +1,19 @@
-\{
-  "name": "repvote",
-  "version": "1.0.0",
-  "main": "server.js",
+{
+  "name": "repvote-root",
+  "version": "0.0.0",
+  "private": true,
   "type": "commonjs",
   "scripts": {
-    "start": "node server.js"
+    "start": "node repvote/server.js"
   },
   "dependencies": {
     "express": "^5.1.0",
-    "pg": "^8.12.0"
+    "fast-xml-parser": "^5.2.5",
+    "p-limit": "^7.1.1",
+    "pg": "^8.12.0",
+    "undici": "^7.16.0"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }
